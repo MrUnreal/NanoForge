@@ -13,15 +13,19 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Get-DefaultBranch {
-    $remote = $null
-    try { $remote = git remote show origin | Select-String "HEAD branch:" } catch {}
-    if ($remote) {
-        return ($remote -replace ".*HEAD branch:\s*", "").Trim()
+    $hasRemote = git remote 2>&1 | Select-String "origin"
+    if ($hasRemote) {
+        $remote = $null
+        try { $remote = git remote show origin | Select-String "HEAD branch:" } catch {}
+        if ($remote) {
+            return ($remote -replace ".*HEAD branch:\s*", "").Trim()
+        }
     }
-    $branches = ""
-    try { $branches = (git branch -r) -join "`n" } catch {}
-    if ($branches -match "origin/main") { return "main" }
-    return "master"
+    # Fallback: local branches
+    $local = (git branch) -join "`n"
+    if ($local -match "main") { return "main" }
+    if ($local -match "master") { return "master" }
+    return "main"
 }
 
 if (-not $BaseBranch) {
@@ -63,13 +67,17 @@ if ($Full) {
         }
     }
 } else {
+    # Determine compare ref (origin/branch if remote exists, else local branch)
+    $hasRemote = git remote 2>&1 | Select-String "origin"
+    $compareRef = if ($hasRemote) { "origin/$BaseBranch" } else { $BaseBranch }
+
     Write-Host "=== QA Diff Mode ===" -ForegroundColor Cyan
-    Write-Host "Comparing against: origin/$BaseBranch"
+    Write-Host "Comparing against: $compareRef"
     Write-Host ""
 
-    $diffStat = git diff "origin/$BaseBranch" --stat 2>$null
+    $diffStat = git diff $compareRef --stat
     if (-not $diffStat) {
-        Write-Host "No differences found against origin/$BaseBranch." -ForegroundColor Green
+        Write-Host "No differences found against $compareRef." -ForegroundColor Green
         exit 0
     }
 
@@ -78,7 +86,7 @@ if ($Full) {
     Write-Host ""
 
     # Categorize changes
-    $changedFiles = git diff "origin/$BaseBranch" --name-only 2>$null
+    $changedFiles = git diff $compareRef --name-only
 
     $categories = @{
         "Frontend" = @()
@@ -86,6 +94,8 @@ if ($Full) {
         "Tests" = @()
         "Config" = @()
         "Styles" = @()
+        "Scripts" = @()
+        "Docs" = @()
         "Other" = @()
     }
 
@@ -100,6 +110,10 @@ if ($Full) {
             $categories["Backend"] += $file
         } elseif ($file -match "\.(json|yaml|yml|toml|env|config)") {
             $categories["Config"] += $file
+        } elseif ($file -match "\.(ps1|sh|bash|zsh|bat|cmd)$") {
+            $categories["Scripts"] += $file
+        } elseif ($file -match "\.(md|txt|rst|adoc)$") {
+            $categories["Docs"] += $file
         } else {
             $categories["Other"] += $file
         }

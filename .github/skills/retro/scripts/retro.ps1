@@ -78,7 +78,7 @@ Write-Host "--- Test Ratio ---" -ForegroundColor Yellow
 $allCommitHashes = & git log --format="%H" $sinceArg 2>$null
 $testCommits = 0
 foreach ($hash in $allCommitHashes) {
-    $files = git diff-tree --no-commit-id --name-only -r $hash 2>$null
+    $files = git diff-tree --no-commit-id --name-only -r --root $hash 2>&1
     if ($files -match "(test|spec|__tests__)") { $testCommits++ }
 }
 $testRatio = if ($commitCount -gt 0) { [math]::Round(($testCommits / $commitCount) * 100) } else { 0 }
@@ -96,8 +96,12 @@ Write-Host ""
 
 # Peak hours
 Write-Host "--- Peak Hours ---" -ForegroundColor Yellow
-$hours = & git log --format="%aH" $sinceArg 2>$null | Group-Object | Sort-Object Count -Descending | Select-Object -First 5
-$hours | ForEach-Object { Write-Host "  $($_.Name):00 — $($_.Count) commits" }
+$dates = & git log --format="%ai" $sinceArg 2>&1
+$hourList = $dates | ForEach-Object {
+    if ($_ -match "(\d{2}):\d{2}:\d{2}") { $Matches[1] }
+}
+$hourGroups = $hourList | Group-Object | Sort-Object Count -Descending | Select-Object -First 5
+$hourGroups | ForEach-Object { Write-Host "  $($_.Name):00 - $($_.Count) commits" }
 Write-Host ""
 
 # Biggest ship (most files changed in a single commit)
@@ -105,7 +109,8 @@ Write-Host "--- Biggest Ship ---" -ForegroundColor Yellow
 $biggestHash = ""
 $biggestCount = 0
 foreach ($hash in $allCommitHashes) {
-    $fileCount = (git diff-tree --no-commit-id --name-only -r $hash 2>$null | Measure-Object).Count
+    # --root handles root commits (no parent)
+    $fileCount = (git diff-tree --no-commit-id --name-only -r --root $hash 2>&1 | Measure-Object).Count
     if ($fileCount -gt $biggestCount) {
         $biggestCount = $fileCount
         $biggestHash = $hash
@@ -113,7 +118,7 @@ foreach ($hash in $allCommitHashes) {
 }
 if ($biggestHash) {
     $biggestMsg = git log --format="%s" -1 $biggestHash
-    Write-Host "  $biggestHash — $biggestCount files — $biggestMsg"
+    Write-Host "  $biggestHash - $biggestCount files - $biggestMsg"
 }
 
 # Save JSON snapshot

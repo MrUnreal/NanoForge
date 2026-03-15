@@ -16,19 +16,47 @@ done
 
 step() { echo -e "\033[36m[$1]\033[0m $2"; }
 warn() { echo -e "\033[33mWARN: $1\033[0m"; }
-fail() { echo -e "\033[31mERROR: $1\033[0m"; exit 1; }
+
+# Track stash for cleanup
+DID_STASH=false
+
+restore_stash() {
+    if [ "$DID_STASH" = true ]; then
+        echo -e "\033[33m  Restoring stashed changes...\033[0m"
+        git stash pop 2>/dev/null || true
+        DID_STASH=false
+    fi
+}
+
+fail() {
+    echo -e "\033[31mERROR: $1\033[0m"
+    restore_stash
+    exit 1
+}
 
 get_default_branch() {
-    local remote_head
-    remote_head=$(git remote show origin 2>/dev/null | grep "HEAD branch:" | sed 's/.*HEAD branch: //')
-    if [ -n "$remote_head" ]; then echo "$remote_head"; return; fi
-    if git branch -r | grep -q "origin/main"; then echo "main"; return; fi
-    echo "master"
+    if git remote | grep -q "origin"; then
+        local remote_head
+        remote_head=$(git remote show origin 2>/dev/null | grep "HEAD branch:" | sed 's/.*HEAD branch: //')
+        if [ -n "$remote_head" ]; then echo "$remote_head"; return; fi
+        if git branch -r 2>/dev/null | grep -qw "origin/main"; then echo "main"; return; fi
+        if git branch -r 2>/dev/null | grep -qw "origin/master"; then echo "master"; return; fi
+    fi
+    # Fallback: local branches
+    if git branch | grep -qw "main"; then echo "main"; return; fi
+    if git branch | grep -qw "master"; then echo "master"; return; fi
+    echo "main"
 }
 
 # Step 1: Preflight
 step "1/7" "Preflight checks"
 CURRENT_BRANCH=$(git branch --show-current)
+
+if [ -z "$CURRENT_BRANCH" ]; then
+    echo -e "\033[31mERROR: Detached HEAD state. Check out a branch first.\033[0m"
+    exit 1
+fi
+
 DEFAULT_BRANCH=$(get_default_branch)
 echo "  Branch: $CURRENT_BRANCH"
 echo "  Default: $DEFAULT_BRANCH"
@@ -37,15 +65,27 @@ echo "  Default: $DEFAULT_BRANCH"
 
 if [ -n "$(git status --porcelain)" ]; then
     warn "Uncommitted changes detected. Stashing..."
-    git stash push -m "nanoforge-ship-autostash"
+    git stash push -m "nanoforge-ship-autostash" || fail "Failed to stash changes."
+    DID_STASH=true
 fi
 
 # Step 2: Sync
 step "2/7" "Syncing with $DEFAULT_BRANCH"
-git fetch origin
-if ! git rebase "origin/$DEFAULT_BRANCH"; then
-    git rebase --abort 2>/dev/null || true
-    fail "Rebase conflicts detected. Resolve manually."
+HAS_REMOTE=false
+git remote | grep -q "origin" && HAS_REMOTE=true
+
+if [ "$HAS_REMOTE" = true ]; then
+    git fetch origin || warn "git fetch failed. Continuing with local state."
+    if ! git rebase "origin/$DEFAULT_BRANCH"; then
+        git rebase --abort 2>/dev/null || true
+        fail "Rebase conflicts detected. Resolve manually."
+    fi
+else
+    warn "No remote 'origin' found. Rebasing onto local $DEFAULT_BRANCH."
+    if ! git rebase "$DEFAULT_BRANCH"; then
+        git rebase --abort 2>/dev/null || true
+        fail "Rebase conflicts detected. Resolve manually."
+    fi
 fi
 echo "  Synced successfully."
 
@@ -91,18 +131,28 @@ fi
 
 if [ "$DRY_RUN" = true ]; then
     step "DRY RUN" "Stopping before push. All checks passed."
+    restore_stash
     exit 0
 fi
 
 # Step 5: Push
 step "5/7" "Pushing to origin"
-git push origin "$CURRENT_BRANCH" || fail "Push failed. You may need to force-push (requires user confirmation)."
-echo "  Pushed successfully."
+if [ "$HAS_REMOTE" = true ]; then
+    git push origin "$CURRENT_BRANCH" || fail "Push failed. You may need to force-push (requires user confirmation)."
+    echo "  Pushed successfully."
+else
+    warn "No remote 'origin'. Skipping push."
+fi
 
 # Step 6 & 7
 step "6/7" "PR creation delegated to agent (use gh pr create)"
-COMMIT_COUNT=$(git rev-list --count "origin/$DEFAULT_BRANCH..$CURRENT_BRANCH")
+if [ "$HAS_REMOTE" = true ]; then
+    COMMIT_COUNT=$(git rev-list --count "origin/$DEFAULT_BRANCH..$CURRENT_BRANCH")
+else
+    COMMIT_COUNT=$(git rev-list --count "$DEFAULT_BRANCH..$CURRENT_BRANCH")
+fi
 step "7/7" "Ship complete for branch: $CURRENT_BRANCH"
+restore_stash
 echo ""
 echo -e "\033[32mSummary:\033[0m"
 echo "  Branch: $CURRENT_BRANCH"

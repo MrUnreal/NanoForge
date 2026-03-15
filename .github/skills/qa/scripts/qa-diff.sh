@@ -15,11 +15,17 @@ while [[ $# -gt 0 ]]; do
 done
 
 get_default_branch() {
-    local remote_head
-    remote_head=$(git remote show origin 2>/dev/null | grep "HEAD branch:" | sed 's/.*HEAD branch: //')
-    if [ -n "$remote_head" ]; then echo "$remote_head"; return; fi
-    if git branch -r | grep -q "origin/main"; then echo "main"; return; fi
-    echo "master"
+    if git remote | grep -q "origin"; then
+        local remote_head
+        remote_head=$(git remote show origin 2>/dev/null | grep "HEAD branch:" | sed 's/.*HEAD branch: //')
+        if [ -n "$remote_head" ]; then echo "$remote_head"; return; fi
+        if git branch -r 2>/dev/null | grep -qw "origin/main"; then echo "main"; return; fi
+        if git branch -r 2>/dev/null | grep -qw "origin/master"; then echo "master"; return; fi
+    fi
+    # Fallback: local branches
+    if git branch | grep -qw "main"; then echo "main"; return; fi
+    if git branch | grep -qw "master"; then echo "master"; return; fi
+    echo "main"
 }
 
 [ -z "$BASE_BRANCH" ] && BASE_BRANCH=$(get_default_branch)
@@ -45,13 +51,22 @@ if [ "$FULL" = true ]; then
         fi
     done
 else
+    # Determine compare ref (origin/ if remote exists, else local)
+    HAS_REMOTE=false
+    git remote | grep -q "origin" && HAS_REMOTE=true
+    if [ "$HAS_REMOTE" = true ]; then
+        COMPARE_REF="origin/$BASE_BRANCH"
+    else
+        COMPARE_REF="$BASE_BRANCH"
+    fi
+
     echo -e "\033[36m=== QA Diff Mode ===\033[0m"
-    echo "Comparing against: origin/$BASE_BRANCH"
+    echo "Comparing against: $COMPARE_REF"
     echo ""
 
-    DIFF_STAT=$(git diff "origin/$BASE_BRANCH" --stat 2>/dev/null || true)
+    DIFF_STAT=$(git diff "$COMPARE_REF" --stat 2>/dev/null || true)
     if [ -z "$DIFF_STAT" ]; then
-        echo -e "\033[32mNo differences found against origin/$BASE_BRANCH.\033[0m"
+        echo -e "\033[32mNo differences found against $COMPARE_REF.\033[0m"
         exit 0
     fi
 
@@ -59,9 +74,9 @@ else
     echo "$DIFF_STAT"
     echo ""
 
-    CHANGED=$(git diff "origin/$BASE_BRANCH" --name-only 2>/dev/null)
+    CHANGED=$(git diff "$COMPARE_REF" --name-only 2>/dev/null)
 
-    FRONTEND=0; BACKEND=0; TESTS=0; CONFIG=0; STYLES=0; OTHER=0
+    FRONTEND=0; BACKEND=0; TESTS=0; CONFIG=0; STYLES=0; SCRIPTS=0; DOCS=0; OTHER=0
 
     echo -e "\033[33mCategorized changes:\033[0m"
     while IFS= read -r file; do
@@ -75,6 +90,10 @@ else
             ((BACKEND++))
         elif echo "$file" | grep -qE '\.(json|yaml|yml|toml|env|config)$'; then
             ((CONFIG++))
+        elif echo "$file" | grep -qE '\.(ps1|sh|bash|zsh|bat|cmd)$'; then
+            ((SCRIPTS++))
+        elif echo "$file" | grep -qE '\.(md|txt|rst|adoc)$'; then
+            ((DOCS++))
         else
             ((OTHER++))
         fi
@@ -85,6 +104,8 @@ else
     [ "$TESTS" -gt 0 ] && echo "  Tests: $TESTS files"
     [ "$CONFIG" -gt 0 ] && echo "  Config: $CONFIG files"
     [ "$STYLES" -gt 0 ] && echo "  Styles: $STYLES files"
+    [ "$SCRIPTS" -gt 0 ] && echo "  Scripts: $SCRIPTS files"
+    [ "$DOCS" -gt 0 ] && echo "  Docs: $DOCS files"
     [ "$OTHER" -gt 0 ] && echo "  Other: $OTHER files"
 
     TOTAL=$(echo "$CHANGED" | wc -l | tr -d ' ')

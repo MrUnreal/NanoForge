@@ -12,25 +12,55 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Track stash state for cleanup
+$script:didStash = $false
+
+function Restore-Stash {
+    if ($script:didStash) {
+        Write-Host "  Restoring stashed changes..." -ForegroundColor Yellow
+        git stash pop 2>&1 | Out-Null
+        $script:didStash = $false
+    }
+}
+
+function Exit-Ship([int]$code) {
+    Restore-Stash
+    exit $code
+}
+
 function Write-Step($step, $msg) {
     Write-Host "[$step] $msg" -ForegroundColor Cyan
 }
 
 function Get-DefaultBranch {
-    $remote = git remote show origin 2>$null | Select-String "HEAD branch:"
-    if ($remote) {
-        return ($remote -replace ".*HEAD branch:\s*", "").Trim()
+    $hasRemote = git remote 2>&1 | Select-String "origin"
+    if ($hasRemote) {
+        try {
+            $remote = git remote show origin 2>&1 | Select-String "HEAD branch:"
+            if ($remote) {
+                return ($remote -replace ".*HEAD branch:\s*", "").Trim()
+            }
+        } catch {}
+        $branches = (git branch -r 2>&1) -join "`n"
+        if ($branches -match "origin/main\b") { return "main" }
+        if ($branches -match "origin/master\b") { return "master" }
     }
-    # Fallback: check for main or master
-    $branches = git branch -r 2>$null
-    if ($branches -match "origin/main") { return "main" }
-    if ($branches -match "origin/master") { return "master" }
+    # Fallback: check local branches
+    $local = (git branch) -join "`n"
+    if ($local -match "\bmain\b") { return "main" }
+    if ($local -match "\bmaster\b") { return "master" }
     return "main"
 }
 
 # Step 1: Preflight
 Write-Step "1/7" "Preflight checks"
 $currentBranch = git branch --show-current
+
+if (-not $currentBranch) {
+    Write-Host "ERROR: Detached HEAD state. Check out a branch first." -ForegroundColor Red
+    exit 1
+}
+
 $defaultBranch = Get-DefaultBranch
 $status = git status --porcelain
 
@@ -47,16 +77,30 @@ if ($status) {
     Write-Host $status
     Write-Host "  Stashing changes..." -ForegroundColor Yellow
     git stash push -m "nanoforge-ship-autostash"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: Failed to stash changes." -ForegroundColor Red
+        exit 1
+    }
+    $script:didStash = $true
 }
 
 # Step 2: Sync
 Write-Step "2/7" "Syncing with $defaultBranch"
-git fetch origin
-$rebaseResult = git rebase "origin/$defaultBranch" 2>&1
+$hasRemote = git remote 2>&1 | Select-String "origin"
+if ($hasRemote) {
+    git fetch origin 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "WARN: git fetch failed. Continuing with local state." -ForegroundColor Yellow
+    }
+    git rebase "origin/$defaultBranch" 2>&1
+} else {
+    Write-Host "  No remote 'origin' found. Rebasing onto local $defaultBranch." -ForegroundColor Yellow
+    git rebase $defaultBranch 2>&1
+}
 if ($LASTEXITCODE -ne 0) {
     Write-Host "ERROR: Rebase conflicts detected. Resolve manually." -ForegroundColor Red
-    git rebase --abort 2>$null
-    exit 1
+    git rebase --abort 2>&1 | Out-Null
+    Exit-Ship 1
 }
 Write-Host "  Synced successfully."
 
@@ -72,14 +116,14 @@ if (Test-Path "package.json") {
     if ($pkg.scripts.build) {
         Write-Host "  Running npm build..."
         npm run build
-        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed." -ForegroundColor Red; exit 1 }
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed." -ForegroundColor Red; Exit-Ship 1 }
     }
 } elseif (Test-Path "Cargo.toml") {
     Write-Host "  Running cargo clippy..."
     cargo clippy -- -D warnings 2>&1
     if ($LASTEXITCODE -ne 0) { Write-Host "WARN: Clippy issues found." -ForegroundColor Yellow }
     cargo build 2>&1
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed." -ForegroundColor Red; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Build failed." -ForegroundColor Red; Exit-Ship 1 }
 } else {
     Write-Host "  No recognized build system. Skipping."
 }
@@ -97,31 +141,35 @@ if ($SkipTests) {
         } else { Write-Host "  No test script found." }
     } elseif (Test-Path "Cargo.toml") {
         cargo test 2>&1
-        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Tests failed. Aborting." -ForegroundColor Red; exit 1 }
-    } elseif (Test-Path "pytest.ini" -or Test-Path "pyproject.toml") {
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Tests failed. Aborting." -ForegroundColor Red; Exit-Ship 1 }
+    } elseif ((Test-Path "pytest.ini") -or (Test-Path "pyproject.toml")) {
         python -m pytest
-        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Tests failed. Aborting." -ForegroundColor Red; exit 1 }
+        if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Tests failed. Aborting." -ForegroundColor Red; Exit-Ship 1 }
     } else { Write-Host "  No recognized test runner. Skipping." }
 }
 
 if ($DryRun) {
     Write-Step "DRY RUN" "Stopping before push. All checks passed."
-    exit 0
+    Exit-Ship 0
 }
 
 # Step 5: Push
 Write-Step "5/7" "Pushing to origin"
-git push origin $currentBranch 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "ERROR: Push failed. You may need to force-push (requires user confirmation)." -ForegroundColor Red
-    exit 1
+if ($hasRemote) {
+    git push origin $currentBranch 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: Push failed. You may need to force-push (requires user confirmation)." -ForegroundColor Red
+        Exit-Ship 1
+    }
+    Write-Host "  Pushed successfully."
+} else {
+    Write-Host "  No remote 'origin'. Skipping push." -ForegroundColor Yellow
 }
-Write-Host "  Pushed successfully."
 
 # Step 6 & 7: PR creation is handled by the agent (gh CLI or API)
 Write-Step "6/7" "PR creation delegated to agent (use gh pr create)"
 Write-Step "7/7" "Ship complete for branch: $currentBranch"
-$commitCount = git rev-list --count "origin/$defaultBranch..$currentBranch"
+$commitCount = git rev-list --count "$defaultBranch..$currentBranch"
 Write-Host "`nSummary:" -ForegroundColor Green
 Write-Host "  Branch: $currentBranch"
 Write-Host "  Commits ahead: $commitCount"

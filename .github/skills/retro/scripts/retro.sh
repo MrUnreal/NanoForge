@@ -75,7 +75,7 @@ HASHES=$(git log --format="%H" $SINCE_ARG $UNTIL_ARG 2>/dev/null || true)
 TEST_COMMITS=0
 while IFS= read -r hash; do
     [ -z "$hash" ] && continue
-    if git diff-tree --no-commit-id --name-only -r "$hash" 2>/dev/null | grep -qE '(test|spec|__tests__)'; then
+    if git diff-tree --no-commit-id --name-only -r --root "$hash" 2>/dev/null | grep -qE '(test|spec|__tests__)'; then
         ((TEST_COMMITS++)) || true
     fi
 done <<< "$HASHES"
@@ -100,7 +100,7 @@ echo ""
 
 # Peak hours
 echo -e "\033[33m--- Peak Hours ---\033[0m"
-git log --format="%aH" $SINCE_ARG $UNTIL_ARG 2>/dev/null | sort | uniq -c | sort -rn | head -5 | while read count hour; do
+git log --format="%ai" $SINCE_ARG $UNTIL_ARG 2>/dev/null | grep -oP '\d{2}(?=:\d{2}:\d{2})' | sort | uniq -c | sort -rn | head -5 | while read count hour; do
     echo "  ${hour}:00 — ${count} commits"
 done
 echo ""
@@ -111,7 +111,7 @@ BIGGEST_HASH=""
 BIGGEST_COUNT=0
 while IFS= read -r hash; do
     [ -z "$hash" ] && continue
-    FILE_COUNT=$(git diff-tree --no-commit-id --name-only -r "$hash" 2>/dev/null | wc -l)
+    FILE_COUNT=$(git diff-tree --no-commit-id --name-only -r --root "$hash" 2>/dev/null | wc -l)
     if [ "$FILE_COUNT" -gt "$BIGGEST_COUNT" ]; then
         BIGGEST_COUNT=$FILE_COUNT
         BIGGEST_HASH=$hash
