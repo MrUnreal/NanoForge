@@ -101,6 +101,31 @@ Scope creep kills quality. When the task is done, stop. Resist the urge to "also
 
 ---
 
+## Behavioral Guardrails (Karpathy Lens)
+
+These four heuristics are intentionally reusable across all modes and map directly to the 29 rules:
+
+1. **Think Before Coding** → Rules 2, 6, 16, 23
+	- State assumptions explicitly
+	- Surface multiple interpretations when ambiguity exists
+	- Ask before guessing
+
+2. **Simplicity First** → Rules 9, 10, 29
+	- Prefer the minimum solution that satisfies the request
+	- Avoid speculative abstractions and unrequested flexibility
+
+3. **Surgical Changes** → Rules 1, 7, 9
+	- Touch only code required for the task
+	- Match existing style and avoid drive-by refactors
+
+4. **Goal-Driven Execution** → Rules 3, 8, 11
+	- Convert requests into verifiable success criteria
+	- Work in short loops: step → verify → iterate
+
+**Tradeoff note:** For trivial one-liner changes, apply these with judgment; rigor should reduce mistakes, not create ceremony.
+
+---
+
 ## Modes
 
 NanoForge provides six cognitive modes. Each activates a distinct engineering persona with specific rules emphasized. Select a mode to shift the agent's behavior.

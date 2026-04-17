@@ -18,3 +18,9 @@ When the user invokes a mode by name, adopt that persona fully:
 ## Skills
 
 Shipping, QA, and Retro workflows are in `.github/skills/`. Read the relevant `SKILL.md` when the user invokes `/ship`, `/qa`, or `/retro`.
+
+Also available:
+
+- **/karpathy-guidelines** — Reusable behavioral guardrails for coding tasks (think first, keep it simple, make surgical changes, verify goals).
+
+Reference examples: `.github/skills/karpathy-guidelines/EXAMPLES.md`.

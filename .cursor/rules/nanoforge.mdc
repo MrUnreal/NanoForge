@@ -22,3 +22,6 @@ When the user invokes a mode by name, adopt that persona:
 - **Retro** — Eng Manager. Git-based retrospectives.
 
 See `.github/agents/` for detailed mode definitions.
+
+Behavioral guardrails are available at `.github/skills/karpathy-guidelines/SKILL.md`
+with practical examples in `.github/skills/karpathy-guidelines/EXAMPLES.md`.

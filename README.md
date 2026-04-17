@@ -16,13 +16,21 @@
 
 ## The Problem
 
-Coding agents work better when you tell them **what kind of brain to use.** Planning is not review. Review is not shipping. Founder taste is not engineering rigor. Generic mode produces generic output.
+Coding agents perform better when you tell them **what kind of thinking to use**. Planning is not review. Review is not shipping. Product direction is not implementation.
 
 ## The Solution
 
-NanoForge gives your coding agent **6 specialized modes** — each a distinct engineering persona with explicit rules, boundaries, and behaviors. Switch gears intentionally. Get dramatically better output.
+NanoForge gives your coding agent **6 specialized modes** — each a distinct engineering persona with explicit rules, boundaries, and behaviors. Switch gears intentionally for better outcomes.
+
+For day-to-day implementation quality, NanoForge also ships a lightweight cross-mode guardrail skill: `/karpathy-guidelines`.
 
 Inspired by [gstack](https://github.com/garrytan/gstack). Grounded in [29 universal rules](https://github.com/MrUnreal/agent-rules). Agent-agnostic by design.
+
+### At a Glance
+
+- **Drop-in setup**: copy `AGENTS.md`, `CLAUDE.md`, `.github/`, and `.cursor/`
+- **Agent-agnostic core**: `AGENTS.md` is the canonical rules source
+- **Reusable workflows**: mode files, prompts, and skills work across toolchains
 
 ---
 
@@ -37,15 +45,24 @@ Inspired by [gstack](https://github.com/garrytan/gstack). Grounded in [29 univer
 | **@qa** | QA Lead | Diff-aware testing, health-scored reports | Fix bugs it finds |
 | **@retro** | Engineering Manager | Git-based retrospective with real data | Make code changes |
 
-### Quick Prompts
+### Quick Commands
 
 | Prompt | What It Does |
 |--------|-------------|
 | `/plan-review` | Have Architect assess your plan |
 | `/diff-review` | Have Sentinel audit your current diff |
+| `/karpathy-guidelines` | Apply behavioral guardrails for implementation quality |
 | `/ship` | Run the Ship release workflow |
 | `/qa` | Run QA testing |
 | `/retro` | Run a retrospective |
+
+### How to Invoke (Agent-Agnostic)
+
+- If your assistant supports slash skills/prompts: use `/karpathy-guidelines`, `/ship`, `/qa`, `/retro`.
+- If it doesn't: ask for the mode by name (Vision, Architect, Sentinel, Ship, QA, Retro) and reference `AGENTS.md`.
+- In all cases, `AGENTS.md` is the canonical rules source.
+
+Tip: if a tool doesn't support slash commands, ask directly for the mode by name and reference `AGENTS.md`.
 
 ---
 
@@ -105,7 +122,7 @@ That's it. Your agent will pick up the modes automatically.
 8. @retro     → Reflect: data-driven retrospective
 ```
 
-You don't have to use all modes. Use the ones that fit your workflow. The key insight: **switching modes intentionally produces better output than staying in generic mode.**
+You don't have to use every mode. Use the ones that fit your workflow. The key insight: **intentional mode switching beats staying in generic mode.**
 
 ### Examples
 
@@ -145,7 +162,8 @@ your-project/
 │   ├── skills/
 │   │   ├── ship/                  ← Release automation (ps1 + sh)
 │   │   ├── qa/                    ← QA testing (scripts + templates)
-│   │   └── retro/                 ← Retrospective (scripts + templates)
+│   │   ├── retro/                 ← Retrospective (scripts + templates)
+│   │   └── karpathy-guidelines/   ← Cross-mode behavioral guardrails
 │   └── prompts/
 │       ├── plan-review.prompt.md  ← Quick: review a plan
 │       └── diff-review.prompt.md  ← Quick: review a diff
@@ -182,6 +200,7 @@ See [AGENTS.md](AGENTS.md) for the full list, or the [agent-rules project](https
 
 - **[gstack](https://github.com/garrytan/gstack)** by Garry Tan — the original "explicit gears" idea. NanoForge is the agent-agnostic equivalent.
 - **[agent-rules](https://github.com/MrUnreal/agent-rules)** — 29 rules from 400+ sources. The rules backbone that makes NanoForge's modes precise rather than just opinionated.
+- **[andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills)** by Forrest Chang — clear behavioral guardrails that inspired NanoForge's reusable `karpathy-guidelines` skill.
 
 ## License
 
